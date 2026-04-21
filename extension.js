@@ -9,7 +9,7 @@ const { spawn } = require("child_process");
 const API_KEY_SECRET = "codexCommitMessage.openaiApiKey";
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_MODEL = "gpt-5.2-codex";
-const DEFAULT_REASONING = "low";
+const DEFAULT_REASONING = "medium";
 const DEFAULT_MAX_DIFF_BYTES = 120000;
 const DEFAULT_CODEX_TIMEOUT_MS = 45000;
 
@@ -196,7 +196,6 @@ async function createMessageWithCodex(context, repository, stagedDiff) {
 }
 
 async function createMessageWithOpenAi(repository, stagedDiff, apiKey) {
-  const includeBody = getConfiguredBoolean("includeBody", false);
   const model = getConfiguredString("model", DEFAULT_MODEL);
   const baseUrl = getConfiguredString("baseUrl", DEFAULT_BASE_URL).replace(/\/+$/, "");
   const reasoningEffort = getConfiguredString("reasoningEffort", DEFAULT_REASONING);
@@ -390,18 +389,63 @@ function sanitizeCommitMessage(text) {
     .replace(/^["'`]+|["'`]+$/g, "")
     .trim();
 
-  return unquoted;
+  return normalizeCommitMessage(unquoted);
+}
+
+function normalizeCommitMessage(text) {
+  const lines = text
+    .split("\n")
+    .map((line) => line.replace(/\s+$/g, ""));
+
+  while (lines.length && !lines[0].trim()) {
+    lines.shift();
+  }
+
+  while (lines.length && !lines[lines.length - 1].trim()) {
+    lines.pop();
+  }
+
+  if (!lines.length) {
+    return "";
+  }
+
+  const subject = lines.shift().trim();
+  const body = [];
+  let previousBlank = false;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim() ? rawLine : "";
+    const isBlank = !line;
+    if (isBlank && previousBlank) {
+      continue;
+    }
+    body.push(line);
+    previousBlank = isBlank;
+  }
+
+  if (!body.length) {
+    return subject;
+  }
+
+  if (body[0] !== "") {
+    body.unshift("");
+  }
+
+  return [subject, ...body].join("\n");
 }
 
 function buildPrompt(repository, stagedDiff) {
-  const includeBody = getConfiguredBoolean("includeBody", false);
+  const includeBody = getConfiguredBoolean("includeBody", true);
   const stagedSummary = summarizeStagedFiles(repository);
   const instructions = includeBody
     ? [
-        "You write excellent Git commit messages.",
+        "You write excellent industry-standard Git commit messages.",
         "Use only the staged changes provided.",
-        "Return a concise subject line followed by a blank line and a short body when that adds value.",
-        "Keep the subject in imperative mood and under 72 characters when possible.",
+        "Return a full commit message with a concise subject line, a blank line, and a descriptive body.",
+        "The subject should be in imperative mood, specific, and ideally 50 to 72 characters.",
+        "The body should explain what changed and why, highlight notable implementation details, and mention important user-facing or behavioral impact when present.",
+        "Use short wrapped paragraphs or bullet points when that improves clarity.",
+        "Do not invent changes, tests, motivations, or files that are not supported by the staged diff.",
         "Do not use markdown fences, labels, or commentary.",
         "Output only the commit message text."
       ].join(" ")
@@ -421,6 +465,13 @@ function buildPrompt(repository, stagedDiff) {
     "",
     "Staged files:",
     stagedSummary || "- No file summary available",
+    "",
+    "Commit message style requirements:",
+    includeBody
+      ? "- Prefer a conventional professional format: subject line, blank line, explanatory body."
+      : "- Return only the subject line.",
+    "- Focus on intent and impact, not just a file-by-file list.",
+    "- Be precise and avoid generic summaries like 'update code' or 'fix stuff'.",
     "",
     "Unified staged diff:",
     stagedDiff

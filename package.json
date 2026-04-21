@@ -119,7 +119,7 @@
         },
         "codexCommitMessage.reasoningEffort": {
           "type": "string",
-          "default": "low",
+          "default": "medium",
           "enum": [
             "none",
             "minimal",
@@ -132,8 +132,8 @@
         },
         "codexCommitMessage.includeBody": {
           "type": "boolean",
-          "default": false,
-          "description": "Generate a multi-line commit message body in addition to the subject."
+          "default": true,
+          "description": "Generate a professional multi-line commit message with a descriptive body."
         },
         "codexCommitMessage.overwriteExisting": {
           "type": "boolean",
