@@ -1,0 +1,158 @@
+{
+  "name": "codex-commit-message",
+  "displayName": "Codex Commit Message",
+  "description": "Generate Git commit messages with Codex and insert them into the VS Code Source Control commit box.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/luke-hoffmann/CodexCommitMessageVSCPlugin.git"
+  },
+  "bugs": {
+    "url": "https://github.com/luke-hoffmann/CodexCommitMessageVSCPlugin/issues"
+  },
+  "homepage": "https://github.com/luke-hoffmann/CodexCommitMessageVSCPlugin#readme",
+  "keywords": [
+    "vscode",
+    "extension",
+    "git",
+    "commit-message",
+    "codex",
+    "openai",
+    "source-control"
+  ],
+  "extensionDependencies": [
+    "openai.chatgpt"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Source Control",
+    "Other"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "package": "npx @vscode/vsce package",
+    "package:offline": "npx @vscode/vsce package --no-dependencies"
+  },
+  "activationEvents": [
+    "onCommand:codexCommitMessage.generate",
+    "onCommand:codexCommitMessage.setApiKey",
+    "onCommand:codexCommitMessage.clearApiKey"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "codexCommitMessage.generate",
+        "title": "Generate Commit Message with Codex",
+        "category": "Codex",
+        "icon": {
+          "light": "media/codex-light.svg",
+          "dark": "media/codex-light.svg"
+        }
+      },
+      {
+        "command": "codexCommitMessage.setApiKey",
+        "title": "Set Codex Commit Message API Key",
+        "category": "Codex"
+      },
+      {
+        "command": "codexCommitMessage.clearApiKey",
+        "title": "Clear Codex Commit Message API Key",
+        "category": "Codex"
+      }
+    ],
+    "menus": {
+      "scm/title": [
+        {
+          "command": "codexCommitMessage.generate",
+          "when": "scmProvider == git",
+          "group": "navigation@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "codexCommitMessage.generate"
+        },
+        {
+          "command": "codexCommitMessage.setApiKey"
+        },
+        {
+          "command": "codexCommitMessage.clearApiKey"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Codex Commit Message",
+      "properties": {
+        "codexCommitMessage.model": {
+          "type": "string",
+          "default": "gpt-5.2-codex",
+          "description": "OpenAI model used when the extension falls back to direct API requests."
+        },
+        "codexCommitMessage.baseUrl": {
+          "type": "string",
+          "default": "https://api.openai.com/v1",
+          "description": "Base URL for the OpenAI API when using direct API requests."
+        },
+        "codexCommitMessage.provider": {
+          "type": "string",
+          "default": "auto",
+          "enum": [
+            "auto",
+            "codexCli",
+            "openai"
+          ],
+          "description": "Provider used to generate commit messages. Auto prefers the local Codex CLI, then falls back to the OpenAI API."
+        },
+        "codexCommitMessage.codexPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional explicit path to the Codex CLI executable."
+        },
+        "codexCommitMessage.codexModel": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Codex CLI model override. Leave blank to use the CLI default."
+        },
+        "codexCommitMessage.reasoningEffort": {
+          "type": "string",
+          "default": "low",
+          "enum": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "description": "Reasoning effort passed to the Responses API. Some models support only a subset of these values."
+        },
+        "codexCommitMessage.includeBody": {
+          "type": "boolean",
+          "default": false,
+          "description": "Generate a multi-line commit message body in addition to the subject."
+        },
+        "codexCommitMessage.overwriteExisting": {
+          "type": "boolean",
+          "default": false,
+          "description": "Replace any existing text in the Git commit box without prompting."
+        },
+        "codexCommitMessage.maxDiffBytes": {
+          "type": "number",
+          "default": 120000,
+          "minimum": 4000,
+          "description": "Maximum staged diff size, in UTF-8 bytes, sent to the model."
+        },
+        "codexCommitMessage.codexTimeoutMs": {
+          "type": "number",
+          "default": 45000,
+          "minimum": 5000,
+          "description": "Timeout, in milliseconds, for Codex CLI generation."
+        }
+      }
+    }
+  }
+}

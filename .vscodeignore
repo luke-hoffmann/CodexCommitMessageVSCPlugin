@@ -1,0 +1,8 @@
+.gitignore
+.vscode/**
+.github/**
+.editorconfig
+*.vsix
+CODE_OF_CONDUCT.md
+CONTRIBUTING.md
+SECURITY.md
