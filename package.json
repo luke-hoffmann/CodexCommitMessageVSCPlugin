@@ -34,11 +34,13 @@
   ],
   "main": "./extension.js",
   "scripts": {
+    "test": "node --test --test-isolation=none",
     "package": "npx @vscode/vsce package",
     "package:offline": "npx @vscode/vsce package --no-dependencies"
   },
   "activationEvents": [
     "onCommand:codexCommitMessage.generate",
+    "onCommand:codexCommitMessage.setCommitAuthor",
     "onCommand:codexCommitMessage.setApiKey",
     "onCommand:codexCommitMessage.clearApiKey"
   ],
@@ -52,6 +54,12 @@
           "light": "media/codex-light.svg",
           "dark": "media/codex-light.svg"
         }
+      },
+      {
+        "command": "codexCommitMessage.setCommitAuthor",
+        "title": "Set Me as Commit Author",
+        "category": "Codex",
+        "icon": "$(account)"
       },
       {
         "command": "codexCommitMessage.setApiKey",
@@ -70,11 +78,19 @@
           "command": "codexCommitMessage.generate",
           "when": "scmProvider == git",
           "group": "navigation@1"
+        },
+        {
+          "command": "codexCommitMessage.setCommitAuthor",
+          "when": "scmProvider == git",
+          "group": "navigation@2"
         }
       ],
       "commandPalette": [
         {
           "command": "codexCommitMessage.generate"
+        },
+        {
+          "command": "codexCommitMessage.setCommitAuthor"
         },
         {
           "command": "codexCommitMessage.setApiKey"
@@ -151,6 +167,11 @@
           "default": 45000,
           "minimum": 5000,
           "description": "Timeout, in milliseconds, for Codex CLI generation."
+        },
+        "codexCommitMessage.preserveCollaborators": {
+          "type": "boolean",
+          "default": true,
+          "description": "Default the Preserve collaborators as co-authors checkbox to enabled. Existing Co-authored-by trailers are always retained."
         }
       }
     }

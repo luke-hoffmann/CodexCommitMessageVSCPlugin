@@ -14,6 +14,9 @@ Writing good commit messages takes context switching. This extension keeps you i
 - Falls back to the OpenAI Responses API when CLI access is unavailable and an API key is configured
 - Inserts the generated message into the Git commit input box
 - Optionally generates a multi-line body
+- Adds an adjacent **Set Me as Commit Author** action that creates a new commit or amends `HEAD`
+- Uses a GitHub-verified email for the real Git author and committer metadata
+- Preserves the previous Git identity and existing `Co-authored-by` trailers without duplicates
 
 ## Requirements
 
@@ -37,6 +40,9 @@ Then:
 3. Stage some changes in a Git repository.
 4. Open Source Control.
 5. Click `Generate Commit Message with Codex`.
+6. Click `Set Me as Commit Author`, choose a verified GitHub email, and preview the author, committer, and co-authors before applying.
+
+The author action signs in through VS Code's GitHub authentication provider and requests access to the account's email addresses. Only addresses that GitHub reports as verified can be selected. When amending, the previous primary author is moved to a `Co-authored-by` trailer. Amending rewrites the commit hash and a commit that was already pushed may require a force push.
 
 ## Package the extension
 
@@ -60,6 +66,7 @@ This creates a `.vsix` package in the project root.
 | `codexCommitMessage.includeBody` | `false` | Include a commit body as well as a subject |
 | `codexCommitMessage.overwriteExisting` | `false` | Replace existing commit box text without prompting |
 | `codexCommitMessage.maxDiffBytes` | `120000` | Maximum diff payload size sent to the model |
+| `codexCommitMessage.preserveCollaborators` | `true` | Preselect the collaborator-preservation checkbox |
 
 ## Notes
 

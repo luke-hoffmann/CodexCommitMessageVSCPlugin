@@ -5,6 +5,14 @@ const fs = require("fs/promises");
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
+const {
+  applyCommit,
+  buildCommitMessage,
+  dedupeIdentities,
+  getConfiguredGitIdentities,
+  getLatestCommit,
+  parseCoAuthors
+} = require("./git-author");
 
 const API_KEY_SECRET = "codexCommitMessage.openaiApiKey";
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
@@ -16,9 +24,215 @@ const DEFAULT_CODEX_TIMEOUT_MS = 45000;
 function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand("codexCommitMessage.generate", () => generateCommitMessage(context)),
+    vscode.commands.registerCommand("codexCommitMessage.setCommitAuthor", () => setCommitAuthor()),
     vscode.commands.registerCommand("codexCommitMessage.setApiKey", () => setApiKey(context)),
     vscode.commands.registerCommand("codexCommitMessage.clearApiKey", () => clearApiKey(context))
   );
+}
+
+async function setCommitAuthor() {
+  try {
+    const repository = await getSelectedRepository();
+    const repoRoot = repository.rootUri.fsPath;
+    const identity = await getVerifiedGitHubIdentity();
+    const operation = await chooseCommitOperation(repository);
+    if (!operation) {
+      return;
+    }
+
+    const source = operation === "amend"
+      ? await getLatestCommit(repoRoot)
+      : await getNewCommitSource(repository, repoRoot);
+    const discovered = dedupeIdentities(
+      [source.author, source.committer],
+      identity
+    );
+    const existingCoAuthors = parseCoAuthors(source.message);
+
+    const preserve = await chooseCollaboratorPreservation(discovered);
+    if (preserve === undefined) {
+      return;
+    }
+
+    if (!preserve && discovered.length) {
+      const discard = await vscode.window.showWarningMessage(
+        `This will omit ${discovered.length} detected collaborator${discovered.length === 1 ? "" : "s"}. Existing Co-authored-by trailers will still be kept.`,
+        { modal: true },
+        "Continue without detected collaborators"
+      );
+      if (!discard) {
+        return;
+      }
+    }
+
+    const message = buildCommitMessage(source.message, preserve ? discovered : [], identity);
+    const finalCoAuthors = dedupeIdentities([
+      ...existingCoAuthors,
+      ...(preserve ? discovered : [])
+    ], identity);
+    const apply = await showIdentityPreview(operation, identity, finalCoAuthors, message);
+    if (!apply) {
+      return;
+    }
+
+    await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: operation === "amend" ? "Amending commit author" : "Creating commit with selected author",
+        cancellable: false
+      },
+      () => applyCommit(repoRoot, operation, message, identity)
+    );
+
+    repository.inputBox.value = "";
+    vscode.window.showInformationMessage(
+      operation === "amend"
+        ? "Amended the latest commit with your verified GitHub identity. Its commit hash changed."
+        : "Created the commit with your verified GitHub identity."
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    vscode.window.showErrorMessage(`Set Commit Author: ${message}`);
+  }
+}
+
+async function getVerifiedGitHubIdentity() {
+  const session = await vscode.authentication.getSession(
+    "github",
+    ["user:email"],
+    { createIfNone: true }
+  );
+  if (!session) {
+    throw new Error("GitHub sign-in is required to validate a commit email.");
+  }
+
+  const headers = {
+    Accept: "application/vnd.github+json",
+    Authorization: `Bearer ${session.accessToken}`,
+    "X-GitHub-Api-Version": "2022-11-28"
+  };
+  const [profileResponse, emailsResponse] = await Promise.all([
+    fetch("https://api.github.com/user", { headers }),
+    fetch("https://api.github.com/user/emails", { headers })
+  ]);
+  if (!profileResponse.ok || !emailsResponse.ok) {
+    throw new Error("GitHub could not validate the account's profile and verified email addresses. Sign in again and ensure email access is granted.");
+  }
+
+  const profile = await profileResponse.json();
+  const emails = (await emailsResponse.json()).filter((email) => email && email.verified && email.email);
+  if (!emails.length) {
+    throw new Error("The signed-in GitHub account has no verified email address. Verify an email on GitHub first.");
+  }
+
+  const picked = await vscode.window.showQuickPick(
+    emails
+      .sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary)))
+      .map((email) => ({
+        label: email.email,
+        description: email.primary ? "Primary verified GitHub email" : "Verified GitHub email",
+        email: email.email
+      })),
+    {
+      title: "Choose a verified GitHub commit email",
+      placeHolder: "Only GitHub-verified addresses are available",
+      ignoreFocusOut: true
+    }
+  );
+  if (!picked) {
+    throw new Error("GitHub identity selection was cancelled.");
+  }
+
+  return { name: String(profile.name || profile.login || session.account.label).trim(), email: picked.email };
+}
+
+async function chooseCommitOperation(repository) {
+  const choices = [];
+  if (repository.state.indexChanges.length) {
+    choices.push({
+      label: "$(git-commit) Create a new commit",
+      description: "Use the staged changes and current Source Control message",
+      operation: "new"
+    });
+  }
+  if (repository.state.HEAD) {
+    choices.push({
+      label: "$(history) Amend the latest commit",
+      description: "Rewrite HEAD and preserve its previous author as a co-author",
+      operation: "amend"
+    });
+  }
+
+  if (!choices.length) {
+    throw new Error("Stage changes to create a commit, or open a repository that already has a commit to amend.");
+  }
+
+  const picked = await vscode.window.showQuickPick(choices, {
+    title: "Set me as commit author",
+    placeHolder: "Choose whether to create or amend a commit",
+    ignoreFocusOut: true
+  });
+  return picked && picked.operation;
+}
+
+async function getNewCommitSource(repository, repoRoot) {
+  const message = String(repository.inputBox.value || "").trim();
+  if (!message) {
+    throw new Error("Enter or generate a commit message before creating the commit.");
+  }
+  const configured = await getConfiguredGitIdentities(repoRoot);
+  return { ...configured, message };
+}
+
+async function chooseCollaboratorPreservation(collaborators) {
+  if (!collaborators.length) {
+    return true;
+  }
+  const selected = await vscode.window.showQuickPick(
+    [{
+      label: "Preserve collaborators as co-authors",
+      description: collaborators.map(formatIdentity).join(", "),
+      picked: getConfiguredBoolean("preserveCollaborators", true)
+    }],
+    {
+      title: "Collaborator attribution",
+      canPickMany: true,
+      placeHolder: "Checked by default; existing Co-authored-by trailers are always preserved",
+      ignoreFocusOut: true
+    }
+  );
+  return selected ? selected.length > 0 : undefined;
+}
+
+async function showIdentityPreview(operation, identity, coAuthors, message) {
+  const coAuthorLines = coAuthors.length
+    ? coAuthors.map((coAuthor) => `  • ${formatIdentity(coAuthor)}`).join("\n")
+    : "  • None";
+  const warning = operation === "amend"
+    ? "\n\nWARNING: Amending rewrites the commit hash. If this commit was pushed, updating the remote may require a force push."
+    : "";
+  const preview = [
+    operation === "amend" ? "Amend latest commit" : "Create new commit",
+    "",
+    `Author: ${formatIdentity(identity)}`,
+    `Committer: ${formatIdentity(identity)}`,
+    "Co-authors:",
+    coAuthorLines,
+    "",
+    `Message: ${message.split(/\r?\n/, 1)[0]}`,
+    warning
+  ].join("\n");
+
+  const decision = await vscode.window.showInformationMessage(
+    preview,
+    { modal: true },
+    operation === "amend" ? "Amend commit" : "Create commit"
+  );
+  return Boolean(decision);
+}
+
+function formatIdentity(identity) {
+  return `${identity.name} <${identity.email}>`;
 }
 
 async function generateCommitMessage(context) {
